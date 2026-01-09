@@ -1,0 +1,58 @@
+{
+  "protagonist": {
+    "name": "林晚",
+    "gender": "Female",
+    "age": 27,
+    "occupation": "未知 (当前为刚刚觉醒的普通职员)",
+    "current_status": {
+      "hp": "healthy",
+      "sanity": "calm (post-trauma)",
+      "location": "陈默的别墅-花房前",
+      "state_buffs": ["觉醒状态", "冷血(Temporary)"]
+    },
+    "attributes": {
+      "bloodline": "猎户/守心人 (暂定名: '心笼'一族)",
+      "special_ability": "白晶根须 (White Crystal Roots)",
+      "ability_description": "心脏被某种白色晶体根须保护，对邪祟寄生类生物具有绝对的捕食、绞杀压制力。可以将邪祟的能量核（种子）吞噬转化为自身养分。",
+      "level": "Awakened-Tier 1 (刚刚吞噬一枚低级花种)"
+    },
+    "inventory": [
+      {
+        "item": "奶奶的玉佩 (已融合)",
+        "description": "幼年吞服，融合入心脏，可能是能力的载体。"
+      },
+      {
+        "item": "心口花印",
+        "description": "白色纹身状花印，平时隐形，能力发动时显现。"
+      },
+      {
+        "item": "陈默的骨灰",
+        "description": "作为证物散落在地"
+      }
+    ]
+  },
+  "deceased_characters": {
+    "Chen_Mo": {
+      "name": "陈默",
+      "role": "Host/Predator",
+      "type": "窃心花宿主",
+      "fate": "因试图收割林晚，反被林晚体内的'心笼'吞噬，肉体风化。"
+    },
+    "Red_Dress_Ghost": {
+      "role": "Victim/Spirit",
+      "fate": "诅咒解除，灵魂消散。"
+    }
+  },
+  "factions": {
+    "The_Family": {
+      "name": "神秘家族 (奶奶的家族)",
+      "keywords": ["草药味", "以心为笼", "猎杀者"],
+      "known_members": ["奶奶 (已故)", "电话里的老者"]
+    },
+    "Flower_Parasites": {
+      "name": "窃心者 (暂定)",
+      "keywords": ["心脏花卉", "吞噬爱意", "金光种子"],
+      "description": "一种将花种在人类心脏里，汲取爱意和血肉为生的邪祟群体。"
+    }
+  }
+}
