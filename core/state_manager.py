@@ -11,7 +11,7 @@ class StateManager:
     状态管理器，负责分析新生成的章节内容，自动提取剧情摘要，并计算角色属性/背包物品的变更
     """
     
-    def __init__(self, model="gemini-2.5-flash"):
+    def __init__(self, model="gemini-2.5-flash", api_key: Optional[str] = None, base_url: Optional[str] = None):
         """
         初始化状态管理器
         - 使用指定的模型
@@ -20,6 +20,8 @@ class StateManager:
         
         Args:
             model: 用于分析状态的LLM模型
+            api_key: API密钥
+            base_url: API基础URL
         """
         # 确保代理配置生效
         PROXY_URL = "http://127.0.0.1:1087"
@@ -27,8 +29,10 @@ class StateManager:
         os.environ["https_proxy"] = PROXY_URL
         os.environ["all_proxy"] = PROXY_URL
         
-        # 初始化LLM客户端，使用指定模型
+        # 初始化LLM客户端，使用指定模型、API密钥和base_url
         self.llm_client = LLMClient(
+            api_key=api_key,
+            base_url=base_url,
             model=model
         )
         
@@ -135,25 +139,30 @@ class StateManager:
                 if response_text.startswith("json"):
                     response_text = response_text[4:].strip()
                 
-                # 确保响应文本是完整的JSON对象
-                # 检查是否以{开头，以}结尾
-                if not response_text.startswith("{"):
-                    # 尝试找到第一个{的位置
-                    first_brace = response_text.find("{")
-                    if first_brace != -1:
-                        response_text = response_text[first_brace:]
-                    else:
-                        # 没有找到{，使用默认JSON结构
-                        response_text = "{\"chapter_summary\": \"\", \"inventory\": {}, \"status\": {}, \"location\": \"\", \"relations\": {}}"
-                
-                if not response_text.endswith("}"):
-                    # 尝试找到最后一个}的位置
-                    last_brace = response_text.rfind("}")
-                    if last_brace != -1:
-                        response_text = response_text[:last_brace+1]
-                    else:
-                        # 没有找到}，使用默认JSON结构
-                        response_text = "{\"chapter_summary\": \"\", \"inventory\": {}, \"status\": {}, \"location\": \"\", \"relations\": {}}"
+                # 检查是否返回的是JSON格式
+                if response_text.startswith("{") and ("chapter_summary" in response_text or "}" in response_text):
+                    # 是JSON格式，确保响应文本是完整的JSON对象
+                    if not response_text.endswith("}"):
+                        # 尝试找到最后一个}的位置
+                        last_brace = response_text.rfind("}")
+                        if last_brace != -1:
+                            response_text = response_text[:last_brace+1]
+                        else:
+                            # 没有找到}，使用默认JSON结构
+                            response_text = "{\"chapter_summary\": \"\", \"inventory\": {}, \"status\": {}, \"location\": \"\", \"relations\": {}}"
+                else:
+                    # 不是JSON格式，可能是直接返回的摘要文本
+                    # 提取纯文本摘要，移除可能的格式标记
+                    summary_text = response_text
+                    # 移除可能的标题
+                    if summary_text.startswith("**摘要：**"):
+                        summary_text = summary_text[6:].strip()
+                    if summary_text.startswith("摘要："):
+                        summary_text = summary_text[3:].strip()
+                    # 替换引号，避免JSON解析错误
+                    summary_text = summary_text.replace("\"", "'").replace("\n", " ")
+                    # 构建JSON结构
+                    response_text = f"{{\"chapter_summary\": \"{summary_text}\", \"inventory\": {{}}, \"status\": {{}}, \"location\": \"\", \"relations\": {{}}}}"
                 
                 # 增强的JSON解析逻辑
                 parsed_result = None

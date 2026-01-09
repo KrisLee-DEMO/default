@@ -52,9 +52,8 @@ class LLMClient:
             # 第三方转发站需要使用用户提供的API密钥
             self.api_key = api_key or os.getenv("OPENAI_API_KEY")
             if not self.api_key:
-                # 如果没有提供API密钥，使用默认的硬编码密钥
-                self.api_key = "sk-md71c83a4c2119f70189f71c871df40fe38e3ef284brqb4o"
-                print("使用默认的Gemini API密钥")
+                # 如果没有提供API密钥，抛出明确的错误提示
+                raise ValueError("Gemini API密钥未提供，请在侧边栏配置API Key或设置OPENAI_API_KEY环境变量")
         else:
             self.api_key = api_key or os.getenv("OPENAI_API_KEY")
             if not self.api_key:
@@ -63,7 +62,10 @@ class LLMClient:
         # 获取基础URL
         if self.is_gemini:
             # 为Gemini模型设置特定的baseUrl，优先使用用户传入的base_url
-            self.base_url = base_url or "https://api.gptsapi.net/v1beta/models/"  # 使用用户传入的base_url或默认转发站
+            # 移除末尾可能存在的模型路径，避免重复
+            user_base_url = base_url or "https://api.gptsapi.net"  # 使用用户传入的base_url或默认转发站
+            # 清理base_url，移除可能的模型路径后缀
+            self.base_url = user_base_url.rstrip('/').split('/v1beta/models')[0] if '/v1beta/models' in user_base_url else user_base_url.rstrip('/')
         else:
             # 其他模型使用传入的baseUrl或环境变量
             self.base_url = base_url or os.getenv("OPENAI_BASE_URL")
@@ -120,7 +122,14 @@ class LLMClient:
             import requests
             
             # 构建Gemini API请求URL
-            gemini_url = f"{self.base_url}{self.model}:generateContent"
+            # 检查base_url是否已经包含模型路径，避免重复
+            base_url_clean = self.base_url.rstrip('/')
+            if base_url_clean.endswith('/v1beta/models'):
+                gemini_url = f"{base_url_clean}/{self.model}:generateContent"
+            else:
+                # 确保base_url和模型路径之间只有一个/v1beta/models
+                base_url_without_model = base_url_clean.split('/v1beta/models')[0] if '/v1beta/models' in base_url_clean else base_url_clean
+                gemini_url = f"{base_url_without_model}/v1beta/models/{self.model}:generateContent"
             print(f"\n=== Gemini特定调用信息 ===")
             print(f"实际调用URL: {gemini_url}")
             print(f"=== Gemini调用信息结束 ===\n")
@@ -167,8 +176,19 @@ class LLMClient:
                 # 提取生成的文本
                 generated_text = response_json["candidates"][0]["content"]["parts"][0]["text"]
                 
+                # 提取token使用信息
+                usage_info = {}
+                if "usageMetadata" in response_json:
+                    usage_metadata = response_json["usageMetadata"]
+                    usage_info = {
+                        'prompt_tokens': usage_metadata.get('promptTokenCount', 0),
+                        'completion_tokens': usage_metadata.get('candidatesTokenCount', 0),
+                        'total_tokens': usage_metadata.get('totalTokenCount', 0),
+                        'thoughts_tokens': usage_metadata.get('thoughtsTokenCount', 0)  # 添加Gemini特有的thoughts tokens
+                    }
+                
                 # 返回结果（目前仅支持非流式）
-                return generated_text, {}
+                return generated_text, usage_info
             except requests.exceptions.RequestException as e:
                 print(f"\n=== Gemini调用错误详情 ===")
                 print(f"完整错误: {str(e)}")
@@ -291,7 +311,8 @@ class LLMClient:
             stream=False
         )
         
-        return response
+        # 返回生成的文本（忽略usage_info，因为摘要生成不需要显示token使用信息）
+        return response[0]
     
     def get_available_models(self) -> List[str]:
         """

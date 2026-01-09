@@ -1,4 +1,5 @@
 import os
+from typing import Optional
 
 # --- 强制代理配置 (v2rayN HTTP端口) ---
 # 解决 Google API 地理位置报错和连接问题
@@ -31,7 +32,7 @@ st.set_page_config(
 # 初始化核心组件
 @st.cache_resource
 
-def init_core_components():
+def init_core_components(embeddings_api_key: Optional[str] = None):
     """
     初始化核心组件，使用Streamlit缓存避免重复初始化
     
@@ -40,7 +41,7 @@ def init_core_components():
     - 提高应用性能，避免每次刷新页面都重新初始化
     - 确保组件状态在会话中保持一致
     """
-    rag_manager = RAGManager()
+    rag_manager = RAGManager(embeddings_api_key=embeddings_api_key)
     context_builder = ContextBuilder(
         config_path=CONFIG_PATH,
         raw_chapters_path=RAW_CHAPTERS_PATH,
@@ -67,20 +68,6 @@ os.makedirs(RAW_CHAPTERS_PATH, exist_ok=True)
 os.makedirs(SUMMARIES_PATH, exist_ok=True)
 os.makedirs(CONFIG_PATH, exist_ok=True)
 
-# 初始化核心组件
-rag_manager, context_builder = init_core_components()
-
-# 初始化会话状态
-# 新增会话状态用于自动化状态归档
-if 'proposed_new_state' not in st.session_state:
-    st.session_state.proposed_new_state = {}
-if 'proposed_summary' not in st.session_state:
-    st.session_state.proposed_summary = ""
-if 'current_json_data' not in st.session_state:
-    st.session_state.current_json_data = {}
-if 'analysis_complete' not in st.session_state:
-    st.session_state.analysis_complete = False
-
 # 侧边栏配置
 st.sidebar.title("AI小说写作助手")
 st.sidebar.divider()
@@ -96,6 +83,29 @@ api_key = st.sidebar.text_input(
     placeholder="Gemini模型已内置密钥，其他模型请输入",
     help="用于调用LLM模型的API密钥（Gemini模型已内置）"
 )
+
+# Embeddings API Key配置
+# 用于调用v1/embeddings接口的API密钥
+embeddings_api_key = st.sidebar.text_input(
+    "Embeddings API Key",
+    type="password",
+    placeholder="用于调用v1/embeddings接口的API密钥",
+    help="用于调用v1/embeddings接口的API密钥（Gemini原生接口）"
+)
+
+# 初始化核心组件 - 移到API密钥定义之后
+rag_manager, context_builder = init_core_components(embeddings_api_key=embeddings_api_key)
+
+# 初始化会话状态
+# 新增会话状态用于自动化状态归档
+if 'proposed_new_state' not in st.session_state:
+    st.session_state.proposed_new_state = {}
+if 'proposed_summary' not in st.session_state:
+    st.session_state.proposed_summary = ""
+if 'current_json_data' not in st.session_state:
+    st.session_state.current_json_data = {}
+if 'analysis_complete' not in st.session_state:
+    st.session_state.analysis_complete = False
 
 # 模型选择 - 默认使用gemini-pro
 model_options = [
@@ -462,8 +472,12 @@ with tab1:
                     with open(characters_file, "r", encoding="utf-8") as f:
                         st.session_state.current_json_data = json.load(f)
                     
-                    # 初始化状态管理器，使用用户选择的模型
-                    state_manager = StateManager(model=selected_analysis_model)
+                    # 初始化状态管理器，使用用户选择的模型、API密钥和base_url
+                    state_manager = StateManager(
+                        model=selected_analysis_model,
+                        api_key=api_key,
+                        base_url=base_url
+                    )
                     
                     # 分析章节内容，生成更新后的状态
                     result = state_manager.analyze_and_archive(edited_text, st.session_state.current_json_data)

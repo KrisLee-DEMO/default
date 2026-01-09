@@ -1,3 +1,4 @@
+from typing import Optional
 from langchain_community.vectorstores import Chroma
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain.text_splitter import RecursiveCharacterTextSplitter
@@ -17,23 +18,34 @@ class RAGManager:
     - 支持相似性搜索，为新章节生成提供相关历史上下文
     """
 
-    def __init__(self, db_path: str = "./data/world_db"):
+    def __init__(self, db_path: str = "./data/world_db", embeddings_api_key: Optional[str] = None):
         """
         初始化RAG管理器
         
         Args:
             db_path: ChromaDB存储路径
+            embeddings_api_key: 用于调用v1/embeddings接口的API密钥
         """
         # 确保数据库路径存在
         os.makedirs(db_path, exist_ok=True)
         
         # 获取嵌入模型 - 使用Google Generative AI Embeddings，直接调用Gemini原生接口
         # v1/embeddings接口使用Gemini原生，其他接口继续使用第三方转发站
-        self.embeddings = GoogleGenerativeAIEmbeddings(
-            model="models/text-embedding-004",  # 正确的Gemini嵌入模型名称
-            google_api_key="AIzaSyBvHsBd2UjIjYZw0Ep3Fp07kua-zIGYsRE",  # 写死的API key
-            task_type="retrieval_document"  # 优化用于文档检索
-        )
+        # 优先使用传入的API密钥，其次从环境变量获取
+        embed_api_key = embeddings_api_key or os.getenv("GOOGLE_API_KEY") or os.getenv("OPENAI_API_KEY")
+        
+        if embed_api_key:
+            self.embeddings = GoogleGenerativeAIEmbeddings(
+                model="models/text-embedding-004",  # 正确的Gemini嵌入模型名称
+                google_api_key=embed_api_key,  # 使用传入的API密钥或环境变量
+                task_type="retrieval_document"  # 优化用于文档检索
+            )
+            self.embeddings_api_key_provided = True
+        else:
+            # 当API密钥为空时，不初始化嵌入模型，而是在使用时才报错
+            print("警告：Embeddings API密钥未提供，请在侧边栏配置Embeddings API Key或设置GOOGLE_API_KEY/OPENAI_API_KEY环境变量")
+            self.embeddings = None
+            self.embeddings_api_key_provided = False
         
         # 初始化文本分割器
         self.text_splitter = RecursiveCharacterTextSplitter(
@@ -44,9 +56,11 @@ class RAGManager:
         )
         
         # 初始化ChromaDB
+        # 即使没有embeddings，也初始化ChromaDB，使用默认的嵌入函数
+        # 这样应用程序可以启动，只是在需要嵌入时才会报错
         self.vector_store = Chroma(
             persist_directory=db_path,
-            embedding_function=self.embeddings,
+            embedding_function=self.embeddings,  # 如果为None，Chroma会使用默认的嵌入函数
             collection_name="novel_chapters"
         )
     
@@ -64,6 +78,11 @@ class RAGManager:
         2. 为每个块添加元数据，便于后续检索和过滤
         3. 存储到向量数据库，供后续相似性搜索使用
         """
+        # 检查embeddings是否可用
+        if not self.embeddings_api_key_provided:
+            print("警告：Embeddings API密钥未提供，无法添加章节到向量数据库")
+            return
+        
         # 设置默认元数据
         if metadata is None:
             metadata = {}
@@ -111,6 +130,11 @@ class RAGManager:
         3. 拼接这些文本块，作为生成新章节的相关背景
         4. 解决问题：为LLM提供相关历史信息，避免上下文丢失
         """
+        # 检查embeddings是否可用
+        if not self.embeddings_api_key_provided:
+            print("警告：Embeddings API密钥未提供，无法查询相关上下文")
+            return ""  # 返回空字符串，让后续处理能够继续
+        
         # 执行相似性搜索
         # 设计原因：通过向量相似性匹配，找到与当前大纲最相关的历史情节
         relevant_chunks = self.vector_store.similarity_search(
