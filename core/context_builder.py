@@ -128,13 +128,18 @@ class ContextBuilder:
         Returns:
             章节摘要
         """
-        # 生成摘要文件名
+        # 生成摘要文件名（兼容 .md/.txt）
         chapter_name = os.path.basename(chapter_path)
-        summary_file = os.path.join(self.summaries_path, chapter_name.replace(".md", "_summary.md"))
+        base_name, _ = os.path.splitext(chapter_name)
+        candidate_files = [
+            os.path.join(self.summaries_path, f"{base_name}_summary.md"),
+            os.path.join(self.summaries_path, f"{base_name}_summary.txt"),
+        ]
         
-        if os.path.exists(summary_file):
-            with open(summary_file, "r", encoding="utf-8") as f:
-                return f.read()
+        for summary_file in candidate_files:
+            if os.path.exists(summary_file):
+                with open(summary_file, "r", encoding="utf-8") as f:
+                    return f.read()
         return ""
     
     def build_context(self, 

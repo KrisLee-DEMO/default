@@ -5,12 +5,14 @@ __pycache__/
 
 # Virtual Environment
 venv/
+.venv/
 env/
 .env
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
+.streamlit/
 
 # IDE
 .idea/
@@ -21,9 +23,9 @@ env/
 .DS_Store
 
 # Project specific
-data/
 logs/
 *.log
+data/world_db/
 
 # API Keys
 *.key

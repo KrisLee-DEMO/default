@@ -20,6 +20,7 @@ from core.context_builder import ContextBuilder
 from core.llm_client import LLMClient
 from core.state_manager import StateManager
 from core.outline_manager import OutlineGenerator
+from core.git_handler import GitManager
 
 # 设置页面配置
 st.set_page_config(
@@ -52,6 +53,13 @@ def init_core_components(embeddings_api_key: Optional[str] = None):
 
 # 获取项目根目录
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+
+# 初始化 Git 管理器
+try:
+    git_manager = GitManager(repo_path=PROJECT_ROOT)
+except Exception as e:
+    git_manager = None
+    print(f"⚠️ Git 初始化失败：{e}")
 
 # 配置文件路径
 CONFIG_PATH = os.path.join(PROJECT_ROOT, "configs")
@@ -106,6 +114,8 @@ if 'current_json_data' not in st.session_state:
     st.session_state.current_json_data = {}
 if 'analysis_complete' not in st.session_state:
     st.session_state.analysis_complete = False
+if 'proposed_change_log' not in st.session_state:
+    st.session_state.proposed_change_log = []
 
 # 模型选择 - 默认使用gemini-pro
 model_options = [
@@ -228,10 +238,14 @@ with tab1:
     if st.button("🧠 AI 自动构思下一章大纲", type="secondary"):
         with st.spinner("正在构思下一章大纲..."):
             # 初始化大纲生成器，使用用户选择的大纲生成模型
-            outline_generator = OutlineGenerator(model=selected_outline_model)
+            outline_generator = OutlineGenerator(
+                model=selected_outline_model,
+                api_key=api_key or None,
+                base_url=base_url or None
+            )
             
-            # 读取最近一章的摘要
-            recent_summary = outline_generator.get_latest_summary(SUMMARIES_PATH)
+            # 读取最近10章的摘要
+            recent_summaries_text = OutlineGenerator.get_recent_summaries(SUMMARIES_PATH, limit=10)
             
             # 读取全局主线
             global_plot_file = os.path.join(CONFIG_PATH, "global_plot.md")
@@ -253,7 +267,7 @@ with tab1:
             
             # 生成下一章大纲，使用侧边栏的生成设置
             result = outline_generator.generate_next_chapter_proposal(
-                recent_summary=recent_summary,
+                recent_summaries=recent_summaries_text,
                 global_context=global_context,
                 character_state=character_state,
                 max_tokens=max_tokens,
@@ -468,7 +482,7 @@ with tab1:
             if analyze_button:
                 with st.spinner("正在分析章节内容，提取状态变更..."):
                     # 加载当前角色状态JSON
-                    characters_file = os.path.join(CONFIG_PATH, "characters.json")
+                    characters_file = CHARACTERS_FILE
                     with open(characters_file, "r", encoding="utf-8") as f:
                         st.session_state.current_json_data = json.load(f)
                     
@@ -479,8 +493,15 @@ with tab1:
                         base_url=base_url
                     )
                     
+                    # 准备最近10章摘要，帮助模型理解长线剧情
+                    recent_summaries_text = OutlineGenerator.get_recent_summaries(SUMMARIES_PATH, limit=10)
+                    
                     # 分析章节内容，生成更新后的状态
-                    result = state_manager.analyze_and_archive(edited_text, st.session_state.current_json_data)
+                    result = state_manager.analyze_and_archive(
+                        chapter_text=edited_text,
+                        current_json_data=st.session_state.current_json_data,
+                        recent_summaries=recent_summaries_text
+                    )
                     
                     if result["error"]:
                         st.error(f"分析失败：{result['error']}")
@@ -488,6 +509,7 @@ with tab1:
                         # 保存分析结果到会话状态
                         st.session_state.proposed_new_state = result["new_state"]
                         st.session_state.proposed_summary = result["summary"]
+                        st.session_state.proposed_change_log = result.get("change_log", [])
                         st.session_state.analysis_complete = True
                         st.rerun()
         
@@ -498,6 +520,12 @@ with tab1:
             
             # 显示章节摘要
             st.info(f"📝 章节摘要：{st.session_state.proposed_summary}")
+
+            # 显示变更摘要（如有）
+            if st.session_state.proposed_change_log:
+                with st.expander("查看变更摘要（change_log）", expanded=False):
+                    for item in st.session_state.proposed_change_log:
+                        st.write(f"- {item}")
             
             # 显示状态变更对比
             st.expander("查看状态变更对比", expanded=True)
@@ -543,12 +571,14 @@ with tab1:
                         f.write(full_chapter_content)
                     
                     # 2. 保存更新后的角色状态
-                    characters_file = os.path.join(CONFIG_PATH, "characters.json")
+                    characters_file = CHARACTERS_FILE
                     with open(characters_file, "w", encoding="utf-8") as f:
                         json.dump(final_new_state, f, ensure_ascii=False, indent=2)
+                    # 写入后更新上下文，以便后续写作读取最新角色状态
+                    context_builder.update_global_settings()
                     
                     # 3. 保存章节摘要
-                    summary_file = os.path.join(SUMMARIES_PATH, f"{timestamp}_{chapter_title}_summary.txt")
+                    summary_file = os.path.join(SUMMARIES_PATH, f"{timestamp}_{chapter_title}_summary.md")
                     with open(summary_file, "w", encoding="utf-8") as f:
                         f.write(st.session_state.proposed_summary)
                     
@@ -563,14 +593,26 @@ with tab1:
                                 "word_count": len(edited_text)
                             }
                         )
+
+                    # 5. Git 版本控制
+                    commit_hash = None
+                    if git_manager:
+                        commit_message = f"feat({chapter_id}): AI 生成初稿 + 状态更新"
+                        commit_hash = git_manager.commit_changes(
+                            file_paths=[chapter_file, summary_file, characters_file],
+                            commit_message=commit_message
+                        )
+                        if commit_hash:
+                            st.toast(f"✅ Git 版本已保存 (Hash: {commit_hash[:7]})")
                     
                     st.success("✅ 章节已归档，状态已更新！")
                     
-                    # 5. 清空会话状态，准备写下一章
+                    # 6. 清空会话状态，准备写下一章
                     del st.session_state.generated_text
                     del st.session_state.context
                     del st.session_state.proposed_new_state
                     del st.session_state.proposed_summary
+                    del st.session_state.proposed_change_log
                     del st.session_state.analysis_complete
                     
                     st.rerun()
@@ -628,6 +670,18 @@ with tab1:
                         "word_count": len(edited_text)
                     }
                 )
+
+            # Git 版本控制（即使未更新状态，也记录正文与摘要）
+            characters_file = CHARACTERS_FILE
+            commit_hash = None
+            if git_manager:
+                commit_message = f"feat({chapter_id}): AI 生成初稿"
+                commit_hash = git_manager.commit_changes(
+                    file_paths=[chapter_file, summary_file, characters_file],
+                    commit_message=commit_message
+                )
+                if commit_hash:
+                    st.toast(f"✅ Git 版本已保存 (Hash: {commit_hash[:7]})")
             
             st.success(f"章节已成功保存！\n\n文件路径: {chapter_file}\n摘要路径: {summary_file}")
             

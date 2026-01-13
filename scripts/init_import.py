@@ -140,8 +140,8 @@ def save_summary(chapter_num: int, summary: str) -> str:
     Returns:
         保存的文件路径
     """
-    # 生成文件名：chap_001_summary.txt
-    filename = f"chap_{chapter_num:03d}_summary.txt"
+    # 生成文件名：chap_001_summary.md
+    filename = f"chap_{chapter_num:03d}_summary.md"
     file_path = os.path.join(SUMMARIES_DIR, filename)
     
     # 保存文件

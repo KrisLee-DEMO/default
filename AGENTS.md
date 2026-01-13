@@ -1,23 +1,23 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-`app.py` is the Streamlit entry point binding the UI to the RAG pipeline. Engine components live in `core/` (`rag_manager.py`, `context_builder.py`, `llm_client.py`) and stay focused on reusable logic with minimal Streamlit coupling. Narrative artifacts reside in `data/` (`raw_chapters/`, `summaries/`, `world_db/`), while authoring references live in `configs/` (`world_setting.md`, `characters.json`). Automation scripts such as `scripts/init_import.py` encapsulate ingestion jobs. Place new assets beside their owning module to preserve the presentation / orchestration / content split.
+AI Novel CoPilot is a Streamlit app rooted in `app.py`, which wires sidebar controls to the retrieval-augmented generation pipeline. Shared logic lives in `core/` (`rag_manager.py`, `context_builder.py`, `llm_client.py`, `outline_manager.py`, `state_manager.py`); keep any new engines there so they remain reusable outside the UI. Authoring references (`configs/world_setting.md`, `configs/characters.json`) and narrative artifacts (`data/raw_chapters`, `data/summaries`, `data/world_db`) stay isolated to keep diffs readable. Automation tasks belong in `scripts/` (`init_import.py` ingests `my_current_draft.txt` into chapters, summaries, and embeddings). Large manuscripts should remain outside git or under `data/.gitignore`.
 
 ## Build, Test, and Development Commands
-- `python -m venv .venv && source .venv/bin/activate` – create an isolated workspace for dependencies.
-- `pip install -r requirements.txt` – install Streamlit, LangChain, ChromaDB, and the LLM adapters.
-- `streamlit run app.py` – start the local AI Novel CoPilot UI.
-- `python scripts/init_import.py` – import `my_current_draft.txt`, cut chapters, and refresh embeddings.
-- `pytest` – execute automated tests (add the `tests/` folder if it is missing).
+- `python -m venv .venv && source .venv/bin/activate` – provision a Python 3.10+ interpreter per project.
+- `pip install -r requirements.txt` – install Streamlit, LangChain, Chroma, and Gemini/OpenAI adapters.
+- `streamlit run app.py` – launch the local UI at `http://localhost:8501`; ensure the v2rayN proxy matches the hard-coded `http://127.0.0.1:1087` or update `PROXY_URL` first.
+- `python scripts/init_import.py` – split `my_current_draft.txt` into `data/raw_chapters/chap_*.md`, generate summaries, and refresh the vector store.
+- `pytest` – execute automated tests once a `tests/` tree exists; favor deterministic modules over live LLM calls.
 
 ## Coding Style & Naming Conventions
-Use Python 3.10 features, 4-space indentation, and descriptive snake_case names. Keep Streamlit labels concise, push reusable prompts or templates into helper functions, and organize imports as stdlib, third-party, then local modules. Run a formatter (`ruff format` or `black`) before committing, and keep JSON keys lowercase with double quotes to minimize diff noise.
+Use 4-space indentation, type hints, and snake_case for Python symbols. Keep Streamlit widgets declarative, move reusable text/prompt logic into `core/`, and order imports as stdlib → third-party → local. JSON configs should stay pretty-printed with double quotes. Run `ruff check .` or `black .` before committing and maintain one H1 heading per generated chapter Markdown so ingestion tools remain stable.
 
 ## Testing Guidelines
-Write `pytest` suites that stub `LLMClient` and `RAGManager` so tests stay deterministic. Name files `test_<module>.py` and target pure logic such as context assembly, chunking, and summary trimming; heavier workflows can rely on fixtures stored in `tests/fixtures/`. Document (and when possible skip) tests that require networked LLM calls, while aiming for high coverage on pure utilities.
+Start with pure logic: mock `LLMClient`/`RAGManager` when validating context assembly, chunking, or summary trimming to avoid hitting paid APIs. Name files `tests/test_<module>.py`, share fixtures under `tests/fixtures/`, and aim for >80% coverage on deterministic helpers. Document any manual smoke tests (e.g., Streamlit UI walkthrough) inside the PR when automation is not yet available.
 
 ## Commit & Pull Request Guidelines
-Git history is not yet available, so default to Conventional Commits (`feat:`, `fix:`, `chore:`) phrased in the imperative mood and capped at 72 characters. Reference relevant issues in the body, and mention any configs or secrets reviewers must set. Pull requests should state motivation, summarize UI/core/data changes, attach test evidence (`pytest`, manual Streamlit run), and flag any data or schema migrations.
+Current history uses short imperative messages (`Remove hardcoded API keys…`, `Initial commit - …`). Keep the same tone, cap subjects at 72 characters, and reference issue IDs or config changes in the body. Pull requests should summarize UI/core/data impacts, link relevant issues, attach screenshots for UI work, and include evidence of tests or manual runs. Flag migrations that touch `configs/` or `data/` so reviewers can prep their environment.
 
 ## Security & Configuration Tips
-Never hard-code API keys; load them from environment variables, Streamlit secrets, or a non-committed `.env`. Sanitize anything stored under `data/` or `configs/` before sharing the repo, and avoid uploading copyrighted manuscripts. When pointing at alternative Gemini/OpenAI endpoints, document the base URL and required environment variables in the PR so reviewers can reproduce the setup quickly.
+Never commit API keys; prefer Streamlit secrets or environment variables (`export GOOGLE_API_KEY=…`). Scrub or encrypt manuscripts before pushing `data/`. If you alter proxy behavior, document the required host/port so other agents can reach Gemini/OpenAI endpoints without re-running ingestion.

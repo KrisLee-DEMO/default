@@ -11,12 +11,19 @@ class OutlineGenerator:
     大纲生成器，负责根据前文和总纲自动生成下一章大纲
     """
     
-    def __init__(self, model: str = "gemini-1.5-flash"):
+    def __init__(
+        self,
+        model: str = "gemini-1.5-flash",
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None
+    ):
         """
         初始化大纲生成器
         
         Args:
             model: 用于生成大纲的LLM模型名称
+            api_key: 用于调用LLM的API密钥
+            base_url: LLM服务的基础URL
         """
         # 设置HTTP代理，确保能连接到Gemini
         PROXY_URL = "http://127.0.0.1:1087"
@@ -26,7 +33,9 @@ class OutlineGenerator:
         
         # 初始化LLM客户端
         self.llm_client = LLMClient(
-            model=model
+            model=model,
+            api_key=api_key,
+            base_url=base_url
         )
         
         # 设置JSON输出解析器
@@ -61,7 +70,7 @@ class OutlineGenerator:
             全局主线：
             {global_context}
             
-            最近一章摘要：
+            最近章节摘要（按时间顺序，最多10章）：
             {recent_summary}
             
             当前角色状态：
@@ -70,34 +79,44 @@ class OutlineGenerator:
             请生成下一章的详细大纲，确保每个情节点都有详细内容："""),
         ])
     
-    def get_latest_summary(self, summaries_dir: str) -> str:
+    @staticmethod
+    def get_recent_summaries(summaries_dir: str, limit: int = 10) -> str:
         """
-        获取最近一章的摘要
+        获取最近若干章的摘要，按时间顺序拼接
         
         Args:
             summaries_dir: 摘要文件存放目录
+            limit: 需要返回的摘要数量
             
         Returns:
-            最近一章的摘要内容
+            最近多章摘要的拼接文本
         """
-        # 获取所有摘要文件
-        summary_files = glob.glob(os.path.join(summaries_dir, "*.txt"))
+        # 获取所有摘要文件（兼容 .md 与 .txt）
+        summary_files = []
+        for pattern in ("*.md", "*.txt"):
+            summary_files.extend(glob.glob(os.path.join(summaries_dir, pattern)))
         if not summary_files:
-            return "这是故事的开始，还没有任何章节摘要。"
+            return "无"
         
-        # 按修改时间排序，获取最新的摘要文件
-        latest_file = max(summary_files, key=os.path.getmtime)
+        # 按修改时间倒序，选取最近 limit 个，再按时间顺序排列
+        summary_files.sort(key=os.path.getmtime, reverse=True)
+        selected_files = list(reversed(summary_files[:limit]))
         
-        # 读取摘要内容
-        with open(latest_file, "r", encoding="utf-8") as f:
-            return f.read().strip()
+        summaries = []
+        for idx, summary_file in enumerate(selected_files, start=1):
+            title = os.path.splitext(os.path.basename(summary_file))[0]
+            with open(summary_file, "r", encoding="utf-8") as f:
+                content = f.read().strip()
+            summaries.append(f"### {idx}. {title}\n{content}")
+        
+        return "\n\n---\n\n".join(summaries) if summaries else "无"
     
-    def generate_next_chapter_proposal(self, recent_summary: str, global_context: str, character_state: Dict[str, Any], max_tokens: Optional[int] = None, temperature: Optional[float] = 0.7) -> Dict[str, Any]:
+    def generate_next_chapter_proposal(self, recent_summaries: str, global_context: str, character_state: Dict[str, Any], max_tokens: Optional[int] = None, temperature: Optional[float] = 0.7) -> Dict[str, Any]:
         """
         生成下一章大纲提案
         
         Args:
-            recent_summary: 最近一章的摘要
+            recent_summaries: 最近多章的摘要
             global_context: 全局主线内容
             character_state: 当前角色状态
             max_tokens: 生成的最大token数（可选）
@@ -114,7 +133,7 @@ class OutlineGenerator:
             prompt = self.prompt_template.format(
                 format_instructions=self.json_parser.get_format_instructions(),
                 global_context=global_context,
-                recent_summary=recent_summary,
+                recent_summary=recent_summaries,
                 character_state=character_state_str
             )
             
